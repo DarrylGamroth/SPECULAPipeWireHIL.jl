@@ -125,23 +125,13 @@ function command_configuration(wire, remote, plant)
     return config, mirrors, command
 end
 
-function prepare_command_metadata!(transport)
-    streams = transport.command_stream
-    schemas = transport.configuration.command_schema
-    inputs = schemas isa NamedTuple ?
-        ((streams[key], schema) for (key, schema) in pairs(schemas)) : ((streams, schemas),)
-    physical_opd = ("pipewireao/dm-command-opd-um-f32/1", "pipewireao/actuator-command-opd-m-f32/1")
-    targets = [stream for (stream, schema) in inputs if schema in physical_opd]
-    isempty(targets) && return nothing
+# These RTC command streams preserve optical classification and trigger records.
+command_metadata(::Boundary, schema) = physical_command_metadata(schema)
 
-    # Accept the record layouts that the RTC preserves on physical DM commands.
-    records = (ACQUISITION_METADATA..., CHOPPING_METADATA...)
-    params = (Pod(header_metadata_param()), map(record -> Pod(metadata_param(record)), records)...)
-    with_thread_loop_lock(transport.loop) do _
-        foreach(stream -> update_params!(stream, params), targets)
-    end
-    roundtrip(transport.core)
-    return nothing
+"""Return optional chopping records for physical optical path difference commands."""
+function physical_command_metadata(schema)
+    physical_opd = ("pipewireao/dm-command-opd-um-f32/1", "pipewireao/actuator-command-opd-m-f32/1")
+    return schema in physical_opd ? CHOPPING_METADATA : ()
 end
 
 """Select lockstep or free-running acquisition from the wire declaration."""
@@ -195,22 +185,6 @@ function prepare(plant::Py, wire::AbstractDict, remote; pupil_opd_m=nothing, tra
     return prepare_pipewire_hil(boundary, config; transport_options...)
 end
 
-function prepare_pipewire_hil(boundary::Boundary, config::PipeWireHILConfiguration; transport_options...)
-    transport = invoke(prepare_pipewire_hil, Tuple{Any,PipeWireHILConfiguration},
-        boundary, config; transport_options...)
-    try
-        prepare_command_metadata!(transport)
-    catch err
-        try
-            close(transport)
-        catch cleanup_error
-            throw(CompositeException(Any[err, cleanup_error]))
-        end
-        rethrow()
-    end
-    return transport
-end
-
 """
     reset_pipewire_hil!(prepared::PreparedPipeWireHIL{<:Boundary}, fresh_plant)
 
@@ -219,6 +193,6 @@ same Python plant. Prepare the replacement on the owning task before reset.
 """
 function reset_pipewire_hil!(prepared::PreparedPipeWireHIL{<:Boundary}, fresh_plant::Py)
     reset_pipewire_hil!(prepared)
-    prepared.boundary.plant = fresh_plant
+    hil_boundary(prepared).plant = fresh_plant
     return prepared
 end

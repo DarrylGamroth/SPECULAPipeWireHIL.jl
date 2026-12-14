@@ -14,7 +14,13 @@ declarations.
 
 Use Julia 1.13 or newer on Linux and configure PythonCall with an environment
 that includes SPECULA. For the adapter checkout, instantiate with the public
-Julia registry. Its project pins the public HIL source revision.
+Julia registry. The adapter requires AdaptiveOpticsSim 0.4.2 or later in
+the 0.4 series and AdaptiveOpticsSimPipeWireHIL 0.6.
+
+On the exchange task, call `SPECULAPipeWireHIL.wait_for_streams(session)` before
+stepping independent cameras. Grouped corrections can arrive after the cameras
+start. Between steps, `SPECULAPipeWireHIL.acquisition_status(owner)` reports
+camera counts, command sequences and the number of complete groups applied.
 
 ```sh
 git clone https://github.com/DarrylGamroth/SPECULAPipeWireHIL.jl.git

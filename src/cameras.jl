@@ -69,6 +69,35 @@ mutable struct CameraSession{O,P,C,G}
     group::G
 end
 
+"""
+    acquisition_status(owner)
+
+Snapshot completed camera counts, command sequences in port order and the
+number of complete command groups applied, or `nothing` for ungrouped inputs.
+Call from the exchange owner between steps. Counters start over on reset.
+"""
+function acquisition_status(transport::PreparedPipeWireHIL{<:Boundary})
+    boundary = hil_boundary(transport)
+    return (;
+        camera_frames = Dict(boundary.camera => boundary.sequence),
+        command_sequences = [boundary.active_command_sequence],
+        command_groups_applied = nothing,
+    )
+end
+
+function acquisition_status(session::CameraSession)
+    counts = Dict{String,UInt64}()
+    for (index, camera) in enumerate(session.cameras)
+        status = array_stream_status(session.transport, index)
+        counts[camera.camera] = camera.sequence - status.dropped - UInt64(status.pending)
+    end
+    sequences = session.group === nothing ?
+        [input.receipt === nothing ? UInt64(0) : input.receipt.sequence for input in session.inputs] :
+        fill(session.group.sequence, length(session.inputs))
+    applied = session.group === nothing ? nothing : session.group.applied
+    return (; camera_frames = counts, command_sequences = sequences, command_groups_applied = applied)
+end
+
 function stream_options(spec, shape; metadata=ACQUISITION_METADATA, element=NdArray.F32_LE, properties=())
     rate = SPA.Fraction(spec["rate"]...)
     return PipeWireArrayStreamOptions(; node_name=spec["node_name"], media_name=spec["node_name"],
@@ -157,8 +186,13 @@ function with_cameras(f, plant::Py, wire::AbstractDict, remote; pupil_opd_m=noth
     end
 end
 
-"""Wait at most the declared timeout for the camera links to stream."""
-function wait_for_streams!(session::CameraSession)
+"""
+    wait_for_streams(session)
+
+Wait up to the declared timeout for camera links to stream. Independent
+ports also require the command links. A grouped correction may arrive later.
+"""
+function wait_for_streams(session::CameraSession)
     transport = session.transport
     ports = session.group === nothing ? eachindex(transport.streams) : eachindex(session.cameras)
     is_ready(index) = with_array_stream(transport, index) do stream

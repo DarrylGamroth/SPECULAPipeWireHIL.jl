@@ -123,7 +123,7 @@ function grouped_cameras(remote)
     Adapter.with_cameras(FIXTURE(), declaration, remote) do owner
         with_array_streams(options; remote, input=(true, false, false)) do peer
             with_links(peer, routes) do
-                Adapter.wait_for_streams!(owner)
+                Adapter.wait_for_streams(owner)
                 function expose()
                     @test Adapter.step!(owner) == [1]
                     return observe_camera(owner, peer, 1, pixels)
@@ -136,16 +136,20 @@ function grouped_cameras(remote)
                 send_command(peer, 2, owner, 1, first_id, Float32[2, 3])
                 second_frame = expose()
                 @test all(==(20), pixels)
-                @test owner.group.applied == 0
+                @test Adapter.acquisition_status(owner).command_groups_applied == 0
                 send_command(peer, 3, owner, 2, first_id, Float32[8])
                 @test expose().identity.sequence == second_frame.identity.sequence + 1
-                @test owner.group.applied == 1
+                snapshot = Adapter.acquisition_status(owner)
+                @test snapshot.command_groups_applied == 1
+                @test snapshot.command_sequences == fill(first_id.sequence, 2)
                 @test all(==(34), pixels)
                 @test !stage_pipewire_array!(peer, 2, Float32[9, 9]; identity=first_id,
                     pts=Int64(time_ns()), duration=UInt64(2_000_000))
                 expose()
                 @test all(==(34), pixels)
                 @test reset_pipewire_hil!(owner, FIXTURE()) == 2
+                @test Adapter.acquisition_status(owner).command_groups_applied == 0
+                @test snapshot.command_groups_applied == 1
                 reset = expose()
                 @test reset.identity == AcquisitionIdentity(first_id.domain, 2, 1)
                 @test all(==(20), pixels)
@@ -170,7 +174,7 @@ function independent_cameras(remote)
     Adapter.with_cameras(plant, declaration, remote) do owner
         with_array_streams(options; remote, input=(true, false)) do peer
             with_links(peer, routes) do
-                Adapter.wait_for_streams!(owner)
+                Adapter.wait_for_streams(owner)
                 plant.skip = true
                 @test isempty(Adapter.step!(owner))
                 plant.skip = false
@@ -185,7 +189,10 @@ function independent_cameras(remote)
                 @test observe_camera(owner, peer, 1, pixels).optical_classification == OPTICAL_UNFRINGED
                 @test all(==(25), pixels)
                 @test reset_pipewire_hil!(owner, FIXTURE(false)) == 2
-                @test owner.inputs[1].receipt === nothing
+                status = Adapter.acquisition_status(owner)
+                @test status.command_sequences == [0]
+                @test status.command_groups_applied === nothing
+                @test all(iszero, values(status.camera_frames))
                 @test all(iszero, owner.commands["primary"])
             end
         end
@@ -202,7 +209,14 @@ end
                 fresh = FIXTURE()
                 @test reset_pipewire_hil!(prepared, fresh) === prepared
                 @test frame_acquisition_generation(prepared) == 2
-                @test pyis(prepared.boundary.plant, fresh)
+                boundary = AdaptiveOpticsSimPipeWireHIL.hil_boundary(prepared)
+                @test pyis(boundary.plant, fresh)
+                status = Adapter.acquisition_status(prepared)
+                @test status.camera_frames == Dict("wfs" => 0)
+                @test status.command_sequences == [0]
+                @test status.command_groups_applied === nothing
+                records = AdaptiveOpticsSimPipeWireHIL.command_metadata(boundary, declaration["command_schema"])
+                @test isempty(records) == (declaration["command_schema"] != COMMAND_SCHEMA)
             finally
                 close(prepared)
             end
