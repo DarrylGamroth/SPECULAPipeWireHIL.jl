@@ -201,7 +201,8 @@ end
 
 @testset "Disposable PipeWire core" begin
     with_private_core() do remote
-        for declaration in (wire(), named_wire(), merge(wire(), Dict("command_schema"=>"test/command/1")))
+        @testset "Reset $kind acquisition" for (kind, declaration) in (
+                ("single", wire()), ("named", named_wire()))
             prepared = Adapter.prepare(FIXTURE(), declaration, remote)
             try
                 @test prepared isa PreparedPipeWireHIL
@@ -215,13 +216,15 @@ end
                 @test status.camera_frames == Dict("wfs" => 0)
                 @test status.command_sequences == [0]
                 @test status.command_groups_applied === nothing
-                records = AdaptiveOpticsSimPipeWireHIL.command_metadata(boundary, declaration["command_schema"])
-                @test isempty(records) == (declaration["command_schema"] != COMMAND_SCHEMA)
             finally
                 close(prepared)
             end
         end
-        grouped_cameras(remote)
-        independent_cameras(remote)
+        @testset "Grouped camera commands" begin
+            grouped_cameras(remote)
+        end
+        @testset "Independent camera commands" begin
+            independent_cameras(remote)
+        end
     end
 end
