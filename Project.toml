@@ -1,6 +1,6 @@
 name = "SPECULAPipeWireHIL"
 uuid = "e41556b4-2a52-4a1a-932a-29b58442eb61"
-version = "0.2.0"
+version = "0.2.1"
 authors = ["Darryl Gamroth"]
 
 [deps]
@@ -12,10 +12,10 @@ UUIDs = "cf7118a7-6976-5b1a-9a39-7adc72f591a4"
 
 [compat]
 AdaptiveOpticsSim = "0.4.2"
-AdaptiveOpticsSimPipeWireHIL = "0.6"
+AdaptiveOpticsSimPipeWireHIL = "0.6.7"
 Aqua = "0.8"
-PipeWireAO = "0.9.10"
-PipeWireAO_jll = "4"
+PipeWireAO = "0.10"
+PipeWireAO_jll = "5"
 PythonCall = "0.9.37"
 Test = "1"
 UUIDs = "1"
